@@ -1,6 +1,9 @@
 package btools.statcoding;
 
 import java.io.*;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
@@ -10,16 +13,23 @@ import java.util.Arrays;
  * It automatically re-aligns to byte-alignment as soon as any of the methods of
  * InputStream or DataOutput or its own method 'decodeVarBytes' is called. <br>
  * Please note that while doing bitwise operations, BitInputStream buffers up to
- * 8 bytes from the underlying stream and has a somewhat sloppy EOF detection,
+ * 16 bytes from the underlying stream and has a somewhat sloppy EOF detection,
  * so please do fully re-align (see
  * {@link BitOutputStream#writeSyncBlock(long)}) after bitwise operations for
  * compliant EOF behavior.
  */
 public class BitInputStream extends InputStream implements DataInput {
 
+    private static final VarHandle LONG_VIEW =
+            MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
+
     private int bits; // bits left in buffer
     private int eofBits; // dummy bits read after eof
     private long b; // buffer word
+
+    private final byte[] buf8 = new byte[8]; // for read a buffer word
+
+    private long b2; // overflow word: bits behind the first 64 bits in b
 
     protected InputStream in;
     private DataInputStream dis; // created lazily if needed
@@ -43,20 +53,40 @@ public class BitInputStream extends InputStream implements DataInput {
         in = new ByteArrayInputStream(ab);
     }
 
+    // guarantees bits > 64 by always loading 8 bytes at once, so that up to 128
+    // bits are buffered (the overflow beyond 64 bits lives in b2)
     private void fillBuffer() throws IOException {
-        while (bits <= 56) {
-            int nextByte = in.read();
-
-            if (nextByte != -1) {
-                b |= (nextByte & 0xffL) << (56-bits);
-            } else {
-                eofBits += 8;
-                if (eofBits >= 256) {
-                    throw new RuntimeException("end of stream !");
-                }
-            }
-            bits += 8;
+        if (bits > 64) {
+            return;
         }
+        int count = in.readNBytes(buf8, 0, 8);
+        if (count < 8) {
+            Arrays.fill(buf8, count, 8, (byte) 0);
+            eofBits += (8 - count) * 8;
+            if (eofBits >= 256) {
+                throw new RuntimeException("end of stream !");
+            }
+        }
+        long l = (long) LONG_VIEW.get(buf8, 0);
+        if (bits == 64) { // b is full, everything goes to b2
+            b2 = l;
+        } else {
+            b |= l >>> bits;
+            b2 = (l << 1) << (63 - bits);
+        }
+        bits += 64;
+    }
+
+    // drops the first n bits (0..63) from the buffer, without refilling it
+    private void consume(int n) {
+        if ( n == 64 ) {
+            b = b2;
+            b2 = 0L;
+        } else {
+            b = (b << n) | ((b2 >>> 1) >>> (63 - n));
+            b2 <<= n;
+        }
+        bits -= n;
     }
 
     /**
@@ -71,19 +101,25 @@ public class BitInputStream extends InputStream implements DataInput {
     }
 
     /**
-     * This actually just calls readLong(), but is a method on it's for
-     * documentation: if the underlying input stream is still used by other
+     * This reads a 16-byte block (calls readLong() twice), but is a method on it's
+     * for documentation: if the underlying input stream is still used by other
      * consumers after this BitInputStream is discarded or paused, we need to make
-     * sure that it's internal 64-bit buffer is empty. Any block of >=8 bytes of
-     * byte-aligned data will do, just make sure that the encoder and the decoder
-     * agree on a common structure. <br>
+     * sure that it's internal buffer (up to 128 bits) is empty. Any block of >=16
+     * bytes of byte-aligned data will do, just make sure that the encoder and the
+     * decoder agree on a common structure. <br>
      * <br>
      * See also {@link BitOutputStream#writeSyncBlock( long )} <br>
      *
-     * @return the sync block as a long value
+     * @return the first long value of the sync block
      */
     public long readSyncBlock() throws IOException {
-        return readLong();
+        long value = readLong();
+        long valueInverse = readLong();
+        if ( valueInverse != ~value ) {
+            throw new IOException("sync-block-failure: " + Long.toHexString(value) + " / "
+                    + Long.toHexString(valueInverse));
+        }
+        return value;
     }
 
     // ****************************************
@@ -96,22 +132,21 @@ public class BitInputStream extends InputStream implements DataInput {
         if (bits > 0) {
             reAlign();
             if (bits > 7) { // can read byte from bit-buffer
-                long value = b >>> 56;
-                b <<= 8;
-                bits -= 8;
-                return (int) value;
+                int value = (int) (b >>> 56);
+                consume(8);
+                return value;
             }
         }
         return in.read();
     }
 
     private void reAlign() throws IOException {
-        while ((bits & 7) > 0) { // any padding bits left?
-            if (b < 0L) {
+        int padding = bits & 7; // any padding bits left?
+        if (padding > 0) {
+            if ((b >>> (64 - padding)) != 0L) {
                 throw new IOException("re-alignment-failure: found non-zero padding bit");
             }
-            b <<= 1;
-            bits--;
+            consume(padding);
         }
     }
 
@@ -312,9 +347,12 @@ public class BitInputStream extends InputStream implements DataInput {
     public final boolean decodeBit() throws IOException {
         fillBuffer();
         boolean value = b < 0L;
-        b <<= 1;
-        bits--;
+        consume(1);
         return value;
+    }
+
+    private boolean decodeBitPlain(int preConsumed) throws IOException {
+        return (b << preConsumed) < 0L;
     }
 
     /**
@@ -324,20 +362,17 @@ public class BitInputStream extends InputStream implements DataInput {
      * @return the decoded value
      */
     public final long decodeBits(int count) throws IOException {
-        if (count == 0) {
-            return 0L;
-        }
         if (count < 0 || count > 64) {
             throw new IllegalArgumentException("count out of range (0..64): " + count);
         }
         fillBuffer();
-        if (count > bits) {
-            return (decodeBits(count-32) << 32) | decodeBits( 32 ); // buffer too small, split
-        }
-        long value = b >>> (64 - count);
-        b <<= count;
-        bits -= count;
+        long value = decodeBitsPlain( count );
+        consume(count);
         return value;
+    }
+
+    private long decodeBitsPlain(int count) {
+        return count == 0 ? 0L : b >>> (64 - count);
     }
 
     // ******************************************
@@ -367,25 +402,19 @@ public class BitInputStream extends InputStream implements DataInput {
         int v = (int) (b >>> 56);
         int codeLength = varBitLengthsArray[v];
         if (codeLength < 8) {
-          b <<= codeLength;
-          bits -= codeLength;
+          consume(codeLength);
           return varBitValuesArray[v]; // short code fully decoded by lookup
         }
         int nBits = 0;
         while (codeLength == 17) {
-          b <<= 8;
-          bits -= 8;
           if ( (nBits +=8 ) == 64 ) {
             throw new IllegalArgumentException( "unexpected length prefix, >= 64" );
           }
-          fillBuffer();
-          codeLength = varBitLengthsArray[(int) (b >>> 56)];
+          codeLength = varBitLengthsArray[((int) (b >>> (56-nBits)) ) & 0xff];
         }
         int remainingBits = codeLength >> 1;
         nBits += remainingBits;
-        int consumed = remainingBits+1;
-        b <<= consumed;
-        bits -= consumed;
+        consume(nBits+1 );
         long range = nBits > 0 ? 0xffffffffffffffffL >>> (64 - nBits): 0L;
         return range + decodeBits(nBits);
     }
@@ -444,8 +473,7 @@ public class BitInputStream extends InputStream implements DataInput {
             fillBuffer();
             int idx = max << 4 | (int)(b >>> 60);
             int count = boundLengthsArrays[idx];
-            b <<= count;
-            bits -= count;
+            consume(count);
             return boundValuesArrays[idx];
         }
         return (int)decodeBounded(max);
@@ -458,15 +486,18 @@ public class BitInputStream extends InputStream implements DataInput {
         while ((m >>>= 1) != 0L) {
           n++;
         }
-        long value = decodeBits( n );
+
+        fillBuffer();
+        long value = decodeBitsPlain( n );
 
         // read the highest bit only if a 1-bit would yield a value <= max
         long im = 1L << n; // integer mask
         if ((value | im) <= max ) {
-            if ( decodeBit() ) {
+            if ( decodeBitPlain(n++) ) {
               value |= im;
             }
         }
+        consume(n);
         return value;
     }
 
@@ -587,7 +618,7 @@ public class BitInputStream extends InputStream implements DataInput {
      * @param nextBitPos bit-position of the most significant bit
      * @param value      should be 0 at recursion start
      */
-    public void decodeUniqueSortedArray(long[] values, int offset, int subSize, int nextBitPos, long value)
+    public final void decodeUniqueSortedArray(long[] values, int offset, int subSize, int nextBitPos, long value)
             throws IOException {
         if (subSize == 1) // last-choice shortcut
         {
@@ -632,8 +663,7 @@ public class BitInputStream extends InputStream implements DataInput {
         fillBuffer();
         int v = (int) (b >>> m64lookupBits);
         int count = lengthArray[v];
-        b <<= count;
-        bits -= count;
+        consume(count);
         return v;
     }
 }

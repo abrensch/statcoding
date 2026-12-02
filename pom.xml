@@ -3,7 +3,7 @@
 
   <groupId>io.github.abrensch</groupId>
   <artifactId>statcoding</artifactId>
-  <version>0.9.0-RELEASE</version>
+  <version>0.9.1-SNAPSHOT</version>
   <packaging>jar</packaging>
   
   <name>Statcoding</name>
@@ -40,9 +40,7 @@
         <version>3.13.0</version>
         <configuration>
           <encoding>UTF-8</encoding>
-          <compilerVersion>1.8</compilerVersion>
-          <source>1.8</source>
-          <target>1.8</target>
+          <release>11</release>
         </configuration>
       </plugin>
       <plugin>

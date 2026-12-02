@@ -9,6 +9,48 @@ public class BitStreamsTest extends TestCase {
 
     private static final long[] testLongs = new long[] { 0L, 1L, 63738377475675L, Long.MAX_VALUE };
 
+    public void testSyncBlockLeavesStreamPositioned() throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (BitOutputStream bos = new BitOutputStream(baos)) {
+            bos.encodeBits(37, 12345L);
+            bos.writeSyncBlock(0x1122334455667788L);
+        }
+        baos.write(42);
+        ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
+        BitInputStream bis = new BitInputStream(bais);
+        assertEquals(12345L, bis.decodeBits(37));
+        assertEquals(0x1122334455667788L, bis.readSyncBlock());
+        assertEquals(42, bais.read());
+    }
+
+    public void testSecondaryBuffer() throws IOException {
+        byte[] ab = new byte[32];
+        for (int i = 0; i < ab.length; i++) {
+            ab[i] = (byte) (i * 13 + 7);
+        }
+
+        try (BitInputStream bis = new BitInputStream(ab)) {
+            for (int i = 0; i < ab.length * 8; i++) {
+                boolean expected = ((ab[i >>> 3] >>> (7 - (i & 7))) & 1) != 0;
+                assertEquals(expected, bis.decodeBit());
+            }
+        }
+
+        ab[0] = 0x07;
+        ab[1] = (byte) 0x80;
+        try (BitInputStream bis = new BitInputStream(ab)) {
+            assertEquals(15L, bis.decodeBits(9));
+            assertFalse(bis.decodeBit());
+            assertEquals(ab[2] & 0xff, bis.read());
+
+            long expected = 0L;
+            for (int i = 3; i < 11; i++) {
+                expected = (expected << 8) | (ab[i] & 0xffL);
+            }
+            assertEquals(expected, bis.readLong());
+        }
+    }
+
     public void testBitStreams() throws IOException {
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();

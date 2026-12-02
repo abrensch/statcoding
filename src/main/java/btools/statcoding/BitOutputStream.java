@@ -92,12 +92,12 @@ public class BitOutputStream extends OutputStream implements DataOutput {
     }
 
     /**
-     * This actually just calls writeLong(), but is a method on it's for
-     * documentation: if the underlying output stream is still used by other writers
-     * after this BitOutputStream is discarded or paused, we need to make sure that
-     * it's internal 64-bit buffer is empty. Any block of >=8 bytes of byte-aligned
-     * data will do, just make sure that the encoder and the decoder agree on a
-     * common structure. <br>
+     * This writes a 16-byte block (calls writeLong() twice with the same value),
+     * but is a method on it's for documentation: if the underlying stream is still
+     * used by other consumers after the reading BitInputStream is discarded or
+     * paused, the reader's internal buffer (up to 128 bits) must be empty. Any
+     * block of >=16 bytes of byte-aligned data will do, just make sure that the
+     * encoder and the decoder agree on a common structure. <br>
      * <br>
      * See also {@link BitInputStream#readSyncBlock()} <br>
      *
@@ -105,6 +105,7 @@ public class BitOutputStream extends OutputStream implements DataOutput {
      */
     public void writeSyncBlock(long value) throws IOException {
         writeLong(value);
+        writeLong(~value); // write the inverse to detect misalignment
     }
 
     /**
