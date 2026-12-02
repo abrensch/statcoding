@@ -11,7 +11,7 @@ import java.util.Arrays;
  * BitInputStream is a replacement for java.io.DataInputStream extending it by
  * bitwise operations suitable for statistical decoding. <br>
  * It automatically re-aligns to byte-alignment as soon as any of the methods of
- * InputStream or DataOutput or its own method 'decodeVarBytes' is called. <br>
+ * InputStream or DataOutput or its own method byte oriented methods is called. <br>
  * Please note that while doing bitwise operations, BitInputStream buffers up to
  * 16 bytes from the underlying stream and has a somewhat sloppy EOF detection,
  * so please do fully re-align (see
@@ -77,7 +77,7 @@ public class BitInputStream extends InputStream implements DataInput {
         bits += 64;
     }
 
-    // drops the first n bits (0..63) from the buffer, without refilling it
+    // drops the first n bits (0..64) from the buffer, without refilling it
     private void consume(int n) {
         if ( n == 64 ) {
             b = b2;
@@ -101,12 +101,13 @@ public class BitInputStream extends InputStream implements DataInput {
     }
 
     /**
-     * This reads a 16-byte block (calls readLong() twice), but is a method on it's
-     * for documentation: if the underlying input stream is still used by other
-     * consumers after this BitInputStream is discarded or paused, we need to make
-     * sure that it's internal buffer (up to 128 bits) is empty. Any block of >=16
-     * bytes of byte-aligned data will do, just make sure that the encoder and the
-     * decoder agree on a common structure. <br>
+     * This reads a 16-byte block by reading the same long twice
+     * and asserting equality. Purpose is to empty the internal
+     * 128 bit buffer and make the underlying inout stream
+     * ready to be used by other consumers.
+     * Any block of >=16 bytes of byte-aligned data will do this job,
+     * so readSyncBlock is just a convenience option, just make sure
+     * that encoder and decoder agree on a common structure. <br>
      * <br>
      * See also {@link BitOutputStream#writeSyncBlock( long )} <br>
      *
