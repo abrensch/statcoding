@@ -14,11 +14,11 @@ Usage
 ```
      Windows:
        cd examples\images
-       set CLASSPATH=..\..\target\statcoding-0.9.0-SNAPSHOT.jar;.
+       set CLASSPATH=..\..\target\classes;.
 
      Linux:
        cd examples/images
-       export CLASSPATH=../../target/statcoding-0.9.0-SNAPSHOT.jar:.
+       export CLASSPATH=../../target/classes:.
 ``` 
 
  - Compile:

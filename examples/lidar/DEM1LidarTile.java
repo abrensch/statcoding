@@ -54,8 +54,9 @@ public class DEM1LidarTile {
 
     public boolean parseMetadataFromFileName(String fileName) {
 
-        if (fileName.contains(".xyz")) {
+        if (fileName.endsWith(".xyz") || fileName.endsWith(".tif") || fileName.endsWith(".lz")) {
             try {
+                fileName = fileName.substring(Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\')) + 1);
                 StringTokenizer tk = new StringTokenizer(fileName, "_");
                 String type = tk.nextToken();
                 utmZone = Integer.parseInt(tk.nextToken());
@@ -110,6 +111,33 @@ public class DEM1LidarTile {
         }
     }
 
+    /**
+     * Read lidar from a stream in GeoTIFF format (single band, usually 32-bit
+     * float, 1000*1000 pixels, north-up), using the built-in {@link SimpleGeoTiff}
+     * decoder. Georeferencing is taken from the file name, not from the TIFF tags.
+     *
+     * @param inputStream the input stream to read from
+     */
+    public void readGeoTiffData(InputStream inputStream) throws IOException {
+
+        if (dataType == null) {
+            throw new RuntimeException("use parseMetadataFromFileName() before reading data");
+        }
+
+        SimpleGeoTiff tiff = SimpleGeoTiff.read(inputStream);
+        if (tiff.width != 1000 || tiff.height != 1000) {
+            throw new IllegalArgumentException("unexpected tiff size: " + tiff.width + "x" + tiff.height);
+        }
+        data = new int[1000000];
+        for (int row = 0; row < 1000; row++) {
+            int yVal = 999 - row; // tiff rows run north to south
+            for (int x = 0; x < 1000; x++) {
+                double z = tiff.values[row * 1000 + x];
+                // NO-DATA (typically -9999) and NaN are treated as 0
+                data[x + yVal * 1000] = (Double.isNaN(z) || z < -1000.) ? 0 : (int) Math.round(z * 100.);
+            }
+        }
+    }
     /**
      * Write this tile to a stream in a compact format.
      * <br><br>

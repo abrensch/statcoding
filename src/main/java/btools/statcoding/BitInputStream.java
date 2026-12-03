@@ -11,7 +11,7 @@ import java.util.Arrays;
  * BitInputStream is a replacement for java.io.DataInputStream extending it by
  * bitwise operations suitable for statistical decoding. <br>
  * It automatically re-aligns to byte-alignment as soon as any of the methods of
- * InputStream or DataOutput or its own method byte oriented methods is called. <br>
+ * InputStream or DataOutput or its own byte oriented methods is called. <br>
  * Please note that while doing bitwise operations, BitInputStream buffers up to
  * 16 bytes from the underlying stream and has a somewhat sloppy EOF detection,
  * so please do fully re-align (see

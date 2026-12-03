@@ -40,6 +40,10 @@ Examples
 
  -  Example simple image encoding:  [`examples/images/`](examples/images/)
 
+Usage in BRouter
+----------------
+
+The cleanup branch of BRouter uses statcoding e.g. in its [tile de-/encoder](https://github.com/abrensch/brouter/blob/cleanupbranch/brouter-mapaccess/src/main/java/btools/mapaccess/GraphTile.java).
 
 Release History
 ---------------

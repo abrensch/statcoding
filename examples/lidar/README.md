@@ -24,11 +24,11 @@ Example Usage
 ```
      Windows:
        cd examples\lidar
-       set CLASSPATH=..\..\target\statcoding-0.9.0-SNAPSHOT.jar;.
+       set CLASSPATH=..\..\target\classes;.
 
      Linux:
        cd examples/lidar
-       export CLASSPATH=../../target/statcoding-0.9.0-SNAPSHOT.jar:.
+       export CLASSPATH=../../target/classes:.
 ``` 
 
  - Compile:

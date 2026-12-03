@@ -28,14 +28,21 @@ public class RecodeLidarData {
                         if (ze == null) {
                             break;
                         }
-                        if (ze.getName().endsWith(".xyz")) {
+                        boolean isTif = ze.getName().endsWith(".tif");
+                        if (isTif || ze.getName().endsWith(".xyz")) {
                             DEM1LidarTile tile = new DEM1LidarTile();
                             if (!tile.parseMetadataFromFileName(ze.getName())) {
                                 continue;
                             }
                             System.out.println("reading " + f + "-->" + ze.getName());
-                            tile.readXYZData(zis);
-                            File outFile = new File(dataDir, ze.getName() + ".lz");
+                            if (isTif) {
+                                tile.readGeoTiffData(zis);
+                            } else {
+                                tile.readXYZData(zis);
+                            }
+                            String baseName = new File(ze.getName()).getName();
+                            baseName = baseName.substring(0, baseName.lastIndexOf('.'));
+                            File outFile = new File(dataDir, baseName + ".lz");
                             try (OutputStream os = new BufferedOutputStream(new FileOutputStream(outFile))) {
                                 tile.writeCompact(os);
                             }
