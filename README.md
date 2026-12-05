@@ -1,7 +1,9 @@
 Statcoding
 ==========
 
-A library to help statistically encode and decode data. It is refactored from field-proven code from the BRouter project.
+A library to help statistically encode and decode data. Lightning fast.
+
+It is refactored from field-proven code from the BRouter project.
 
 Refactoring is aimed towards a clear API with 64-bit default width, less performance hacks, a more educational structure, full coverage of edge cases and as few traps and glitches as possible.
 
@@ -27,7 +29,7 @@ Usage
    <dependency>
      <groupId>io.github.abrensch</groupId>
      <artifactId>statcoding</artifactId>
-     <version>0.9.0</version>
+     <version>1.0</version>
    </dependency>
    ```
 
@@ -51,3 +53,5 @@ Release History
 **2022.11.27** Version 0.0.1
 
 **2023.03.19** Version 0.9.0
+
+**2026.12.05** Version 1.0
